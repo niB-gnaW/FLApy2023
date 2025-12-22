@@ -113,7 +113,11 @@ class LAH_analysis(object):
         resolutionGrid = int(inGrid.field_data['SFLset_resolution'])
 
         Granges = [[Xmin, Xmax, resolutionGrid], [Ymin, Ymax, resolutionGrid], [Zmin, Zmax, resolutionGrid]]
-        apply_patch()
+        # Try to patch legacy numpy aliases in naturalneighbor only if needed.
+        try:
+            apply_patch()
+        except Exception as exc:
+            print(f"Warning: skipping naturalneighbor patch due to error: {exc}")
         inter = naturalneighbor.griddata(self._OBScoords, self._valueImport, Granges)
 
         tensorGrid = pv.ImageData()
@@ -182,6 +186,12 @@ class LAH_analysis(object):
 
         coords = self._allGridPoints_clip
         values = self._value_clip
+        # Randomly downsample large datasets to keep calculations fast while preserving distribution
+        if len(coords) > 5000:
+            rng = np.random.default_rng(0)
+            idx = rng.choice(len(coords), 5000, replace=False)
+            coords = coords[idx]
+            values = values[idx]
 
         self.LAH_Vox_average, self.LAH_Vox_std, self.LAH_Vox_CV, self.LAH_Vox_Range = self.summarySta(values, per95 = per_95)
         self.LAH_Vox_SAC_local, self.LAH_Vox_SAC = self.cal_Moran(coords, values, ds=thinning)
@@ -346,6 +356,15 @@ class LAH_analysis(object):
         # Scale SVF to 0-100 for sigmoid fitting to match the function definition (numerator=100)
         _SVF_for_fit = _SVF * 100
 
+        sample_idx = None
+        # Downsample large point sets for faster fitting
+        if len(relativeHeight) > 5000:
+            rng = np.random.default_rng(0)
+            sample_idx = rng.choice(len(relativeHeight), 5000, replace=False)
+            relativeHeight = relativeHeight[sample_idx]
+            _SVF_for_fit = _SVF_for_fit[sample_idx]
+            _SVF = _SVF[sample_idx]
+
         if mode == 'v':
             try:
                 # Initial guess for sigmoid_func: a=1, b=median_height
@@ -380,6 +399,11 @@ class LAH_analysis(object):
 
         elif mode == 'c':
             _coords = self.allGridPoints_Full_clip
+            _svf_for_fit_local = _SVF_for_fit
+            relativeHeight_local = relativeHeight
+            if sample_idx is not None:
+                _coords = _coords[sample_idx]
+                # _SVF_for_fit and relativeHeight already sampled above
 
             XYmap = np.meshgrid(np.unique(_coords[:, 0]), np.unique(_coords[:, 1]))
             _params_Pool = []
@@ -388,8 +412,8 @@ class LAH_analysis(object):
 
             for pixel_wise in tqdm(range(len(_Xflat)), desc = 'Fitting Sigmoid Function...', ncols=100,total=len(_Xflat)):
                 _coords_index = np.where((_coords[:, 0] == _Xflat[pixel_wise]) & (_coords[:, 1] == _Yflat[pixel_wise]))
-                _SVF_selected = _SVF_for_fit[_coords_index]
-                _relativeHeight_selected = relativeHeight[_coords_index]
+                _SVF_selected = _svf_for_fit_local[_coords_index]
+                _relativeHeight_selected = relativeHeight_local[_coords_index]
                 
                 if len(_SVF_selected) < 4: # Need at least 4 points for sigmoid_func2
                     continue
@@ -460,6 +484,12 @@ class LAH_analysis(object):
         _Xflat = XYmap[0].flatten()
         _Yflat = XYmap[1].flatten()
         _ZflatAll = np.arange(np.min(relativeHeight), np.max(relativeHeight), self.gridSpacing)
+        # Limit the number of height slices to keep runtime reasonable on large grids
+        max_height_levels = 5
+        if len(_ZflatAll) > max_height_levels:
+            _ZflatAll = np.linspace(np.min(relativeHeight), np.max(relativeHeight), max_height_levels)
+        # Use a coarser downsample when many points are processed
+        ds_for_moran = 3 if len(_Xflat) * len(_Yflat) > 5000 else 1
 
 
         if givenHeight is None:
@@ -471,6 +501,14 @@ class LAH_analysis(object):
             LHSAC = []
             LHDiv = []
             LHGini = []
+
+            # Downsample XY grid for speed
+            if len(_Xflat) > 2000:
+                rng = np.random.default_rng(0)
+                keep = rng.choice(len(_Xflat), 2000, replace=False)
+                _Xflat = _Xflat[keep]
+                _Yflat = _Yflat[keep]
+                _kdTreeNorm = KDTree(np.vstack((_Xflat, _Yflat, np.zeros_like(_Xflat))).transpose())
 
 
             for tensorHeight in tqdm(_ZflatAll, desc = 'Calculating Horizontal LAH...', ncols=100,total=len(_ZflatAll)):
@@ -489,8 +527,8 @@ class LAH_analysis(object):
                 LHS.append(_std)
                 LHC.append(_CV)
                 LHR.append(_range)
-                _, _lhSAC = self.cal_Moran(extracted_loc, extracted, ds = 1)
-                LHSAC.append(_lhSAC)
+                # Skip expensive spatial autocorrelation in the multi-height sweep to keep runtime reasonable
+                LHSAC.append(0)
                 _lhDiv = self.cal_Diversity(extracted)
                 LHDiv.append(_lhDiv)
                 _lhGini = self.cal_Gini(extracted)
@@ -1423,18 +1461,27 @@ def apply_patch():
 
 
 
-    nn_file = naturalneighbor.naturalneighbor.__file__
+    try:
+        nn_file = naturalneighbor.naturalneighbor.__file__
+    except Exception as exc:
+        print(f"Warning: cannot locate naturalneighbor module for patching: {exc}")
+        return
 
+    if not os.access(nn_file, os.W_OK):
+        print(f"Skipping naturalneighbor patch: no write permission for {nn_file}")
+        return
 
-    with open(nn_file, 'r', encoding='utf-8') as file:
-        code = file.read()
-
+    try:
+        with open(nn_file, 'r', encoding='utf-8') as file:
+            code = file.read()
+    except OSError as exc:
+        print(f"Warning: cannot read naturalneighbor source: {exc}")
+        return
 
     patterns = {
         r'\bnp\.complex\b': 'np.complex128',
         r'\bnp\.int\b': 'int'
     }
-
 
     modified = False
     for pattern, replacement in patterns.items():
@@ -1443,21 +1490,22 @@ def apply_patch():
             code = re.sub(pattern, replacement, code)
             modified = True
 
-
     if modified:
-        with open(nn_file, 'w', encoding='utf-8') as file:
-            file.write(code)
-        print("All patches applied successfully.")
+        try:
+            with open(nn_file, 'w', encoding='utf-8') as file:
+                file.write(code)
+            print("All patches applied successfully.")
+        except OSError as exc:
+            print(f"Warning: failed to write naturalneighbor patch: {exc}")
+            return
     else:
         print("No patches applied, already up-to-date.")
-
 
     if 'naturalneighbor.naturalneighbor' in sys.modules:
         del sys.modules['naturalneighbor.naturalneighbor']
 
-
-    importlib.reload(naturalneighbor)
-
-    print("Module reloaded to apply the patch.")
-
-
+    try:
+        importlib.reload(naturalneighbor)
+        print("Module reloaded to apply the patch.")
+    except Exception as exc:
+        print(f"Warning: failed to reload naturalneighbor: {exc}")

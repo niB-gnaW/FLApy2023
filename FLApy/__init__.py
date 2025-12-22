@@ -20,6 +20,10 @@ vtk.vtkObject.GlobalWarningDisplayOff()
 
 import pyvista
 
+# pyvista>=0.46 does not expose UniformGrid on the top-level; alias for compatibility
+if not hasattr(pyvista, 'UniformGrid') and hasattr(pyvista, 'ImageData'):
+    pyvista.UniformGrid = pyvista.ImageData
+
 FLApy_theme = pyvista.themes.DocumentTheme()
 FLApy_theme.background = 'white'
 FLApy_theme.title = 'FLApy'
@@ -32,7 +36,6 @@ FLApy_theme.outline_color = 'black'
 
 
 pyvista.global_theme.load_theme(FLApy_theme)
-
 
 
 

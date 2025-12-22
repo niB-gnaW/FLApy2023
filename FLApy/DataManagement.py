@@ -16,6 +16,7 @@ import numpy as np
 import xarray as xr
 import open3d as o3d
 import laspy
+import importlib
 
 from pyvista.core.grid import ImageData
 from PVGeo.model_build import CreateUniformGrid
@@ -101,7 +102,7 @@ class StudyFieldLattice(ImageData):
 
     @OBS.setter
     def OBS(self, filePath):
-        infile_OBS = self.read_CsvData(filePath)
+        infile_OBS = self.read_csvData(filePath)
         setattr(self, 'OBS_data', infile_OBS)
 
     def read_LasData(self, filePath):
@@ -112,28 +113,31 @@ class StudyFieldLattice(ImageData):
         #   srs: the spatial reference system of the las file, default is None.
 
         lasRead = laspy.read(filePath)
-        ground_points_exist  = np.any(lasRead.classification == 2)
+        classification = getattr(lasRead, "classification", None)
+        ground_points_exist = classification is not None and np.any(classification == 2)
 
-        if ground_points_exist:
-            x_dimension = lasRead.X
-            scale_X = lasRead.header.scale[0]
-            offset_X = lasRead.header.offset[0]
-            X_Pcfin = x_dimension * scale_X + offset_X
+        x_dimension = lasRead.X
+        scale_X = lasRead.header.scale[0]
+        offset_X = lasRead.header.offset[0]
+        X_Pcfin = x_dimension * scale_X + offset_X
 
-            y_dimension = lasRead.Y
-            scale_Y = lasRead.header.scale[1]
-            offset_Y = lasRead.header.offset[1]
-            Y_Pcfin = y_dimension * scale_Y + offset_Y
+        y_dimension = lasRead.Y
+        scale_Y = lasRead.header.scale[1]
+        offset_Y = lasRead.header.offset[1]
+        Y_Pcfin = y_dimension * scale_Y + offset_Y
 
-            z_dimension = lasRead.Z
-            scale_Z = lasRead.header.scale[2]
-            offset_Z = lasRead.header.offset[2]
-            Z_Pcfin = z_dimension * scale_Z + offset_Z
+        z_dimension = lasRead.Z
+        scale_Z = lasRead.header.scale[2]
+        offset_Z = lasRead.header.offset[2]
+        Z_Pcfin = z_dimension * scale_Z + offset_Z
 
+        self._point_cloud = np.vstack((X_Pcfin, Y_Pcfin, Z_Pcfin)).transpose()
 
-            self._point_cloud = np.vstack((X_Pcfin, Y_Pcfin, Z_Pcfin)).transpose()
+        if classification is None:
+            classificationTP = np.zeros(len(self._point_cloud), dtype=bool)
+        else:
+            classificationTP = classification == 2
 
-        classificationTP = lasRead.classification == 2
         self._terrainPoints = self._point_cloud[classificationTP]
         self._vegPoints = self._point_cloud[~classificationTP]
 
@@ -147,7 +151,28 @@ class StudyFieldLattice(ImageData):
         #       DTM: Digital Terrain Model
         #       DEM: Digital Elevation Model
 
-        data = xr.open_rasterio(filePath)
+        data = None
+        # Prefer rioxarray for proper geo-referencing; fall back to xarray with rasterio engine
+        rxr = importlib.util.find_spec("rioxarray")
+
+        try:
+            if rxr is not None:
+                import rioxarray as rioxr
+                data = rioxr.open_rasterio(filePath, masked=True)
+            else:
+                data = xr.open_dataarray(filePath, engine="rasterio", masked=True)
+        except Exception as exc:
+            raise ImportError(
+                "Reading raster data requires rioxarray or xarray with the rasterio engine installed."
+            ) from exc
+
+        # Drop band dimension if present
+        if hasattr(data, "rio"):
+            data = data.squeeze()
+            if "band" in data.dims:
+                data = data.squeeze("band", drop=True)
+        else:
+            data = data.squeeze()
 
         if readAs == 'DSM':
             self._DSM = data
@@ -198,10 +223,17 @@ class StudyFieldLattice(ImageData):
         x_min, x_max = np.min(x), np.max(x)
         y_min, y_max = np.min(y), np.max(y)
 
-        rol_indices = np.digitize(x, np.arange(x_min, x_max, 1)) - 1
-        col_indices = np.digitize(y, np.arange(y_max, y_min, -1)) - 1
+        # Build bins using the requested resolution so indices and raster dimensions stay consistent
+        x_bins = np.arange(x_min, x_max + resolutuon, resolutuon)
+        y_bins = np.arange(y_max, y_min - resolutuon, -resolutuon)
 
-        _rasteration = np.full((int((y_max - y_min) / resolutuon), int((x_max - x_min) / resolutuon)), -np.inf)
+        n_rows = max(1, int(np.ceil((y_max - y_min) / resolutuon)))
+        n_cols = max(1, int(np.ceil((x_max - x_min) / resolutuon)))
+
+        rol_indices = np.clip(np.digitize(x, x_bins) - 1, 0, n_cols - 1)
+        col_indices = np.clip(np.digitize(y, y_bins) - 1, 0, n_rows - 1)
+
+        _rasteration = np.full((n_rows, n_cols), -np.inf)
         np.maximum.at(_rasteration, (col_indices, rol_indices), z)
         _rasteration[_rasteration == -np.inf] = np.nan
 
@@ -410,7 +442,11 @@ class StudyFieldLattice(ImageData):
 
         #xyz
         elif self._obsType == 1:
-            self._SFL.field_data['OBS_SFL'] = self.clip_Points(self._obs, bbox)
+            clipped_obs = self.clip_Points(self._obs, bbox)
+            if clipped_obs.size == 0:
+                print('\033[33mNo observation points fall inside the bbox; using all provided OBS points.\033[0m')
+                clipped_obs = self._obs
+            self._SFL.field_data['OBS_SFL'] = clipped_obs
 
 
         #xyzv
@@ -766,4 +802,3 @@ class dataInput(object):
     def read_netCDF(self):
         # This function is used to read the netCDF file.
         return
-

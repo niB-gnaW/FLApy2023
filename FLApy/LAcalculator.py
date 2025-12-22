@@ -484,7 +484,7 @@ class LAcalculator(StudyFieldLattice):
         self._SVF_ = SVF
         return (SVF[0], SVF[1])
 
-    def computeBatch(self, save = None, CPU_count = None, use_memmap = False):
+    def computeBatch(self, save = None, CPU_count = None, use_memmap = False, multiPro = 'joblib', **kwargs):
         # Compute the LA for a batch of observations.
         # Parameters:
         #   save: the path to save the LA. If None, the LA will be saved in a temporary file.
@@ -492,6 +492,11 @@ class LAcalculator(StudyFieldLattice):
         #   use_memmap: Whether to use memory mapping for large data. 
         #               Set to True if you encounter MemoryError or OSError. 
         #               Default is False (faster for small/medium data).
+        #   multiPro: kept for backward compatibility. Only 'joblib' is supported.
+        #   **kwargs: absorbed for forward compatibility.
+
+        if multiPro not in ('joblib', None):
+            print(f"Warning: multiPro='{multiPro}' is not supported. Falling back to joblib.")
 
         if CPU_count is None:
             numCPU = os.cpu_count() - 1
@@ -811,5 +816,4 @@ def _compute_single_task_fast(index, obsIn, pointsBuffered, centerTerrainDrawed,
 
 if __name__ == "__main__":
     pass
-
 
