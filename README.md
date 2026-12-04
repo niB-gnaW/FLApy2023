@@ -4,6 +4,8 @@
 ![PyPI - License](https://img.shields.io/pypi/l/FLApy)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/FLApy)
 
+> **FLApy Desktop (GUI) is now available!** We recommend the GUI for interactive forest light analysis.
+> [Download v0.1.3 for Windows x64 or macOS Apple Silicon](https://github.com/niB-gnaW/FLApy_GUI_official/releases/tag/v0.1.3).
 
 
 
@@ -22,10 +24,23 @@ FLApy provides a solid base for the analysis of the 3D light availability hetero
 as well as the calculation of a series of indicators to describe the 3D light availability heterogeneity of forest at different spatial scales.
 For other microclimate factors, FLApy accepts calculations from third parties (with spatial labels) and supports the same visualization, 3D spatial analysis, and 3D heterogeneity index calculations as LAv.
 
-## Upcoming Features
-We are excited to announce that a GUI version of FLApy is currently under development and will be released soon! This new version will provide a user-friendly interface to make forest light analysis even more accessible. Stay tuned!
+## FLApy Desktop (GUI)
+The official GUI version, **FLApy Desktop v0.1.3**, has been released!
+For an interactive desktop workflow, we recommend using the GUI. The Python package remains available for scripting, batch processing, and custom analysis workflows.
+
+| Platform | Installer |
+|:---------|:----------|
+| Windows x64 | [flapy-setup-0.1.3-amd64.exe](https://github.com/niB-gnaW/FLApy_GUI_official/releases/download/v0.1.3/flapy-setup-0.1.3-amd64.exe) |
+| macOS Apple Silicon (arm64) | [flapy-0.1.3-arm64.dmg](https://github.com/niB-gnaW/FLApy_GUI_official/releases/download/v0.1.3/flapy-0.1.3-arm64.dmg) |
+
+See the [v0.1.3 release notes](https://github.com/niB-gnaW/FLApy_GUI_official/releases/tag/v0.1.3) for installation and update details, or visit the [latest GUI release](https://github.com/niB-gnaW/FLApy_GUI_official/releases/latest) for future updates.
+The desktop app and the Python package have independent version numbers; `pip install FLApy` installs the Python package, not the GUI.
 
 ## Update log
+### 2026-12-04 Version 2.1.5:
+- 1. Announced the official FLApy Desktop GUI release and added download links to the README and PyPI package description.
+- 2. Added a GUI recommendation when importing FLApy or running its modules, without repeating it in multiprocessing workers.
+
 ### 2025-11-22 Version 2.1.4:
 - 1. Improved the robustness of Vertical LAH indicators (HIP, LAR) calculation by adding physical constraints and optimizing the fitting process.
 - 2. Fixed the surface area calculation in 3D Cluster analysis to ensure accuracy on triangulated meshes.
@@ -82,6 +97,9 @@ A simple example can be found in the [Simple guidance](https://github.com/niB-gn
 ```python
 import FLApy as fp
 ```
+
+Importing FLApy, including when running a module such as `python -m FLApy.FLApy_ini`, displays a short recommendation with the GUI download link.
+The notice is written to standard error (not standard output), appears once during normal imports in the main process, and is not repeated in multiprocessing workers. It does not change the Python API or start the GUI.
 
 ### Read data
 In general, the point cloud data is required, and the DSM, DEM and DTM are optional.

@@ -1,5 +1,7 @@
 name = "FLApy"
+import multiprocessing as _multiprocessing
 import os
+import sys as _sys
 import vtk
 
 try:
@@ -37,5 +39,11 @@ FLApy_theme.outline_color = 'black'
 
 pyvista.global_theme.load_theme(FLApy_theme)
 
-
-
+if _multiprocessing.current_process().name == 'MainProcess':
+    print(
+        "[FLApy] FLApy Desktop (GUI) v0.1.3 is now available. "
+        "We recommend the GUI for interactive forest light analysis.\n"
+        "[FLApy] Download: "
+        "https://github.com/niB-gnaW/FLApy_GUI_official/releases/tag/v0.1.3",
+        file=_sys.stderr,
+    )

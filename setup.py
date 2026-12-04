@@ -6,13 +6,16 @@ with open('README.md', 'r', encoding='utf-8') as fh:
 
 setup(
     name='FLApy',
-    version='2.1.4',
+    version='2.1.5',
     description='Forest Light availability heterogeneity Analysis in Python',
     long_description = long_description,
     long_description_content_type = 'text/markdown',
     author='Bin Wang',
     author_email='wb931022@hotmail.com',
     url='https://github.com/niB-gnaW/FLApy2023',
+    project_urls={
+        'Desktop GUI': 'https://github.com/niB-gnaW/FLApy_GUI_official/releases/tag/v0.1.3',
+    },
     packages=find_packages(),
     py_modules=['FLApy.__init__', 'FLApy.DataManagement', 'FLApy.LAcalculator', 'FLApy.LAHanalysis', 'FLApy.Visualization'],
     classifiers=['Programming Language :: Python :: 3.11', 'License :: OSI Approved :: MIT License', 'Operating System :: OS Independent',],
